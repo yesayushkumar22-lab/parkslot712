@@ -17,7 +17,7 @@ import {
   updateSlotVehicleType,
 } from '../services/slotService';
 
-export default function ListingScreen({ currentUser }) {
+export default function ListingScreen({ currentUser, onLogout }) {
   const [ownerSlots, setOwnerSlots] = useState([]);
   const [expandedPlotId, setExpandedPlotId] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -97,14 +97,19 @@ export default function ListingScreen({ currentUser }) {
     <View style={styles.container}>
       {/* Owner Account Header */}
       <View style={styles.headerCard}>
-        <View>
+        <View style={{ flex: 1 }}>
           <Text style={styles.ownerName}>{currentUser.name}</Text>
           <Text style={styles.ownerEmail}>{currentUser.email}</Text>
         </View>
-        <TouchableOpacity style={styles.addBtn} onPress={() => setShowCreate(true)}>
-          <Ionicons name="add" size={18} color="#fff" />
-          <Text style={styles.addBtnText}>List New Plot</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity style={styles.logoutBtn} onPress={onLogout}>
+            <Text style={styles.logoutText}>Switch / Log Out</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.addBtn} onPress={() => setShowCreate(true)}>
+            <Ionicons name="add" size={18} color="#fff" />
+            <Text style={styles.addBtnText}>List Plot</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.list}>
@@ -260,6 +265,14 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   addBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  logoutBtn: {
+    backgroundColor: '#F1F3F4',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 18,
+    justifyContent: 'center',
+  },
+  logoutText: { color: '#3C4043', fontWeight: '600', fontSize: 12 },
   list: { padding: 14 },
   plotCard: {
     backgroundColor: '#fff',

@@ -1,18 +1,50 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { auth, isFirebaseConfigured } from './src/config/firebase';
+import AuthScreen from './src/screens/AuthScreen';
 import BookingScreen from './src/screens/BookingScreen';
 import ListingScreen from './src/screens/ListingScreen';
 
-const DEMO_USER = {
-  uid: 'demo-owner',
-  name: 'Anushka',
-  email: 'anushka@parkslot.app',
-};
-
 export default function App() {
   const [activeTab, setActiveTab] = useState('Booking');
+  const [currentUser, setCurrentUser] = useState(null);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured) return;
+    const unsub = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        setCurrentUser({
+          uid: user.uid,
+          name: user.displayName || user.email?.split('@')[0] || 'User',
+          email: user.email || '',
+        });
+      } else {
+        setCurrentUser(null);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const handleLogout = async () => {
+    if (isFirebaseConfigured && auth.currentUser) {
+      await signOut(auth);
+    }
+    setCurrentUser(null);
+  };
+
+  if (!currentUser) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.root}>
+          <StatusBar barStyle="dark-content" backgroundColor="#F8F9FA" />
+          <AuthScreen onDemoLogin={setCurrentUser} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
 
   return (
     <SafeAreaProvider>
@@ -20,9 +52,9 @@ export default function App() {
         <StatusBar barStyle="dark-content" backgroundColor="#fff" />
         <View style={styles.content}>
           {activeTab === 'Booking' ? (
-            <BookingScreen currentUser={DEMO_USER} />
+            <BookingScreen currentUser={currentUser} />
           ) : (
-            <ListingScreen currentUser={DEMO_USER} />
+            <ListingScreen currentUser={currentUser} onLogout={handleLogout} />
           )}
         </View>
 
