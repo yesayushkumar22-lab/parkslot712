@@ -8,68 +8,51 @@ import {
   writeBatch,
   updateDoc,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../config/firebase';
+import { auth, db, isFirebaseConfigured } from '../config/firebase';
 
-// Sample Bengaluru slots for immediate demo/testing when Firebase Web keys aren't set yet
-const DEMO_SLOTS = [
-  {
-    id: 'demo-1',
-    plotId: 'plot-demo-1',
-    plotName: 'MG Road Basement',
-    slotNumber: 1,
-    landName: 'MG Road Metro Station',
-    vehicleType: '2W',
-    pricePerHour: 20,
-    latitude: 12.9756,
-    longitude: 77.6066,
-    status: 'AVAILABLE',
-    listed: true,
-    pendingUnlist: false,
-    openStartHour: 6,
-    openEndHour: 23,
-    maxDurationHours: 12,
-    ownerUid: 'demo-owner',
-    ownerName: 'Anushka',
-  },
-  {
-    id: 'demo-2',
-    plotId: 'plot-demo-1',
-    plotName: 'MG Road Basement',
-    slotNumber: 2,
-    landName: 'MG Road Metro Station',
-    vehicleType: '4W',
-    pricePerHour: 50,
-    latitude: 12.9758,
-    longitude: 77.607,
-    status: 'AVAILABLE',
-    listed: true,
-    pendingUnlist: false,
-    openStartHour: 6,
-    openEndHour: 23,
-    maxDurationHours: 12,
-    ownerUid: 'demo-owner',
-    ownerName: 'Anushka',
-  },
-  {
-    id: 'demo-3',
-    plotId: 'plot-demo-2',
-    plotName: 'Cubbon Park East',
-    slotNumber: 1,
-    landName: 'Cubbon Park Gate 2',
-    vehicleType: '4W',
-    pricePerHour: 40,
-    latitude: 12.9763,
-    longitude: 77.5929,
+// 50+ interactive dummy slots across India (hidden from user's Listing tab)
+const INDIA_HUBS = [
+  { city: 'Bengaluru MG Road', lat: 12.9756, lon: 77.6066 },
+  { city: 'Bengaluru Indiranagar', lat: 12.9784, lon: 77.6408 },
+  { city: 'Bengaluru Koramangala', lat: 12.9352, lon: 77.6245 },
+  { city: 'Mumbai Bandra West', lat: 19.0596, lon: 72.8295 },
+  { city: 'Mumbai Andheri', lat: 19.1136, lon: 72.8697 },
+  { city: 'Delhi Connaught Place', lat: 28.6315, lon: 77.2167 },
+  { city: 'Delhi Saket', lat: 28.5245, lon: 77.2066 },
+  { city: 'Hyderabad Banjara Hills', lat: 17.4156, lon: 78.4347 },
+  { city: 'Pune Koregaon Park', lat: 18.5362, lon: 73.8939 },
+  { city: 'Chennai T Nagar', lat: 13.0418, lon: 80.2341 },
+  { city: 'Kolkata Park Street', lat: 22.5513, lon: 88.3524 },
+  { city: 'Ahmedabad CG Road', lat: 23.0301, lon: 72.5596 },
+  { city: 'Jaipur MI Road', lat: 26.9154, lon: 75.8065 },
+  { city: 'Kochi MG Road', lat: 9.975, lon: 76.2825 },
+];
+
+const DEMO_SLOTS = Array.from({ length: 56 }, (_, i) => {
+  const hub = INDIA_HUBS[i % INDIA_HUBS.length];
+  const jitterLat = ((i % 5) - 2) * 0.0018;
+  const jitterLon = (((i * 3) % 5) - 2) * 0.0018;
+  const vt = i % 2 === 0 ? '2W' : '4W';
+  return {
+    id: `india-seed-${i + 1}`,
+    plotId: `seed-plot-${(i % INDIA_HUBS.length) + 1}`,
+    plotName: `${hub.city} Lot`,
+    slotNumber: (i % 4) + 1,
+    landName: `${hub.city} Parking #${(i % 4) + 1}`,
+    vehicleType: vt,
+    pricePerHour: vt === '2W' ? 20 + (i % 3) * 5 : 40 + (i % 4) * 10,
+    latitude: hub.lat + jitterLat,
+    longitude: hub.lon + jitterLon,
     status: 'AVAILABLE',
     listed: true,
     pendingUnlist: false,
     openStartHour: 0,
     openEndHour: 24,
     maxDurationHours: 24,
-    ownerUid: 'demo-owner',
-    ownerName: 'Anushka',
-  },
-];
+    ownerUid: 'seed-dummy-india',
+    ownerName: 'ParkSlot Partner',
+  };
+});
 
 let localSlots = [...DEMO_SLOTS];
 let localListeners = new Set();
@@ -79,27 +62,31 @@ function notifyLocal() {
 }
 
 export function subscribeListedSlots(callback) {
-  if (!isFirebaseConfigured) {
+  if (!isFirebaseConfigured || !auth.currentUser) {
     localListeners.add(callback);
     callback(localSlots.filter((s) => s.listed));
     return () => localListeners.delete(callback);
   }
   const q = query(collection(db, 'slots'), where('listed', '==', true));
-  return onSnapshot(q, (snap) => {
-    callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  });
+  return onSnapshot(
+    q,
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    () => callback(localSlots.filter((s) => s.listed))
+  );
 }
 
 export function subscribeOwnerSlots(ownerUid, callback) {
-  if (!isFirebaseConfigured) {
+  if (!isFirebaseConfigured || !auth.currentUser) {
     localListeners.add(callback);
     callback(localSlots.filter((s) => s.ownerUid === ownerUid));
     return () => localListeners.delete(callback);
   }
   const q = query(collection(db, 'slots'), where('ownerUid', '==', ownerUid));
-  return onSnapshot(q, (snap) => {
-    callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  });
+  return onSnapshot(
+    q,
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    () => callback(localSlots.filter((s) => s.ownerUid === ownerUid))
+  );
 }
 
 export async function bookSlotAtomic({ slotId, userId, riderName, startMillis, endMillis }) {

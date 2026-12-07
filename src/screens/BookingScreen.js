@@ -66,6 +66,7 @@ export default function BookingScreen({ currentUser }) {
           fallbackRouteInfo(origin.latitude, origin.longitude, s.latitude, s.longitude);
         return { ...s, route };
       })
+      .filter((s) => s.route.distanceMeters <= 1000) // Within 1 km radius
       .sort((a, b) => a.route.distanceMeters - b.route.distanceMeters);
   }, [slots, vehicleFilter, durationHours, origin, routesBySlot]);
 
