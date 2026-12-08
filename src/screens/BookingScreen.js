@@ -187,17 +187,11 @@ export default function BookingScreen({ currentUser }) {
           <Marker
             key={slot.id}
             coordinate={{ latitude: slot.latitude, longitude: slot.longitude }}
+            title={`${slot.landName} (${slot.vehicleType})`}
+            description={`₹${slot.pricePerHour}/hr`}
+            pinColor={slot.vehicleType === '2W' ? '#1E8E3E' : '#E37400'}
             onPress={() => setSelectedSlot(slot)}
-          >
-            <View
-              style={[
-                styles.slotPin,
-                { backgroundColor: slot.vehicleType === '2W' ? '#1E8E3E' : '#E37400' },
-              ]}
-            >
-              <Text style={styles.slotPinText}>{slot.vehicleType}</Text>
-            </View>
-          </Marker>
+          />
         ))}
 
         {/* Secondary lighter routes */}
@@ -349,9 +343,12 @@ export default function BookingScreen({ currentUser }) {
                 keyboardType="numeric"
                 value={customDuration}
                 onChangeText={(t) => {
-                  setCustomDuration(t);
-                  const n = Math.min(24, Math.max(1, parseInt(t, 10) || 1));
-                  setDurationHours(n);
+                  const cleaned = t.replace(/[^0-9]/g, '');
+                  setCustomDuration(cleaned);
+                  const n = parseInt(cleaned, 10);
+                  if (!isNaN(n) && n >= 1) {
+                    setDurationHours(Math.min(24, n));
+                  }
                 }}
               />
             </View>

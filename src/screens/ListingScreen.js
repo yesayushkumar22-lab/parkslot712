@@ -30,6 +30,7 @@ export default function ListingScreen({ currentUser, onLogout }) {
   const [showCreate, setShowCreate] = useState(false);
 
   useEffect(() => {
+    setOwnerSlots([]);
     const unsub = subscribeOwnerSlots(currentUser.uid, setOwnerSlots);
     return () => unsub && unsub();
   }, [currentUser.uid]);
@@ -43,18 +44,20 @@ export default function ListingScreen({ currentUser, onLogout }) {
 
   const plots = useMemo(() => {
     const grouped = {};
-    ownerSlots.forEach((s) => {
-      const pid = s.plotId || 'legacy';
-      if (!grouped[pid]) {
-        grouped[pid] = {
-          plotId: pid,
-          plotName: s.plotName || s.landName || 'My Plot',
-          landName: s.landName || '',
-          slots: [],
-        };
-      }
-      grouped[pid].slots.push(s);
-    });
+    ownerSlots
+      .filter((s) => s.listed || s.pendingUnlist)
+      .forEach((s) => {
+        const pid = s.plotId || 'legacy';
+        if (!grouped[pid]) {
+          grouped[pid] = {
+            plotId: pid,
+            plotName: s.plotName || s.landName || 'My Plot',
+            landName: s.landName || '',
+            slots: [],
+          };
+        }
+        grouped[pid].slots.push(s);
+      });
     return Object.values(grouped).map((p) => ({
       ...p,
       slots: p.slots.sort((a, b) => (a.slotNumber || 0) - (b.slotNumber || 0)),

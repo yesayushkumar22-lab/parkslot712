@@ -23,6 +23,7 @@ export default function CreatePlotScreen({ visible, currentUser, onClose, onCrea
   const [landName, setLandName] = useState('');
   const [ownerName, setOwnerName] = useState(currentUser.name || '');
   const [pricePerHour, setPricePerHour] = useState('40');
+  const [slotCountText, setSlotCountText] = useState('2');
   const [slotTypes, setSlotTypes] = useState(['4W', '4W']);
   const [is24h, setIs24h] = useState(false);
   const [openStartHour, setOpenStartHour] = useState('6');
@@ -54,10 +55,13 @@ export default function CreatePlotScreen({ visible, currentUser, onClose, onCrea
   };
 
   const updateSlotCount = (text) => {
-    const count = Math.min(20, Math.max(1, parseInt(text, 10) || 1));
-    setSlotTypes((prev) =>
-      Array.from({ length: count }, (_, i) => prev[i] || '4W')
-    );
+    const cleaned = text.replace(/[^0-9]/g, '');
+    setSlotCountText(cleaned);
+    const parsed = parseInt(cleaned, 10);
+    if (!isNaN(parsed) && parsed >= 1) {
+      const count = Math.min(20, parsed);
+      setSlotTypes((prev) => Array.from({ length: count }, (_, i) => prev[i] || '4W'));
+    }
   };
 
   const handleSave = async () => {
@@ -142,36 +146,67 @@ export default function CreatePlotScreen({ visible, currentUser, onClose, onCrea
         </View>
 
         <ScrollView style={styles.form} contentContainerStyle={{ paddingBottom: 30 }}>
+          <Text style={styles.fieldLabel}>Private Plot Name (only you see this)</Text>
           <TextInput
             style={styles.input}
-            placeholder="Private Plot Name (only you see this)"
+            placeholder="e.g. Home Driveway"
             value={plotName}
             onChangeText={setPlotName}
           />
+          <Text style={styles.fieldLabel}>Public Area Name (riders see this)</Text>
           <TextInput
             style={styles.input}
-            placeholder="Public Area Name (riders see this)"
+            placeholder="e.g. Fatorda, Margao"
             value={landName}
             onChangeText={setLandName}
           />
           <View style={styles.row}>
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              placeholder="Total Slots (1-20)"
-              keyboardType="numeric"
-              value={String(slotTypes.length)}
-              onChangeText={updateSlotCount}
-            />
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              placeholder="₹ / hour"
-              keyboardType="numeric"
-              value={pricePerHour}
-              onChangeText={setPricePerHour}
-            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.fieldLabel}>Total Slots (1–20)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="2"
+                keyboardType="numeric"
+                value={slotCountText}
+                onChangeText={updateSlotCount}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.fieldLabel}>Price (₹ / hour)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="40"
+                keyboardType="numeric"
+                value={pricePerHour}
+                onChangeText={setPricePerHour}
+              />
+            </View>
           </View>
 
-          <Text style={styles.sectionLabel}>Per-Slot Vehicle Type</Text>
+          <Text style={styles.sectionLabel}>Quick Split & Per-Slot Type</Text>
+          <View style={styles.splitRow}>
+            <TouchableOpacity
+              style={styles.splitBtn}
+              onPress={() => setSlotTypes((p) => p.map(() => '2W'))}
+            >
+              <Text style={styles.splitText}>All 2W</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.splitBtn}
+              onPress={() => setSlotTypes((p) => p.map(() => '4W'))}
+            >
+              <Text style={styles.splitText}>All 4W</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.splitBtn}
+              onPress={() =>
+                setSlotTypes((p) => p.map((_, i) => (i < Math.ceil(p.length / 2) ? '2W' : '4W')))
+              }
+            >
+              <Text style={styles.splitText}>50 / 50</Text>
+            </TouchableOpacity>
+          </View>
+
           <View style={styles.slotsGrid}>
             {slotTypes.map((vt, idx) => (
               <TouchableOpacity
@@ -184,7 +219,7 @@ export default function CreatePlotScreen({ visible, currentUser, onClose, onCrea
                 }
               >
                 <Text style={styles.slotChipText}>
-                  #{idx + 1}: {vt}
+                  Slot {idx + 1}: {vt}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -196,25 +231,32 @@ export default function CreatePlotScreen({ visible, currentUser, onClose, onCrea
           </View>
           {!is24h && (
             <View style={styles.row}>
-              <TextInput
-                style={[styles.input, { flex: 1 }]}
-                placeholder="Open Hour (0-23)"
-                keyboardType="numeric"
-                value={openStartHour}
-                onChangeText={setOpenStartHour}
-              />
-              <TextInput
-                style={[styles.input, { flex: 1 }]}
-                placeholder="Close Hour (1-24)"
-                keyboardType="numeric"
-                value={openEndHour}
-                onChangeText={setOpenEndHour}
-              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.fieldLabel}>Open Hour (0–23)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="6"
+                  keyboardType="numeric"
+                  value={openStartHour}
+                  onChangeText={setOpenStartHour}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.fieldLabel}>Close Hour (1–24)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="22"
+                  keyboardType="numeric"
+                  value={openEndHour}
+                  onChangeText={setOpenEndHour}
+                />
+              </View>
             </View>
           )}
+          <Text style={styles.fieldLabel}>Max Booking Duration (hours)</Text>
           <TextInput
             style={styles.input}
-            placeholder="Max Booking Duration (hours)"
+            placeholder="12"
             keyboardType="numeric"
             value={maxDurationHours}
             onChangeText={setMaxDurationHours}
@@ -262,6 +304,16 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', gap: 10 },
   sectionLabel: { fontSize: 14, fontWeight: '700', color: '#202124', marginBottom: 8 },
+  fieldLabel: { fontSize: 12, fontWeight: '600', color: '#5F6368', marginBottom: 4 },
+  splitRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  splitBtn: {
+    flex: 1,
+    backgroundColor: '#E8F0FE',
+    paddingVertical: 7,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  splitText: { color: '#1A73E8', fontWeight: '700', fontSize: 12 },
   slotsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   slotChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12 },
   chip2W: { backgroundColor: '#E6F4EA' },
