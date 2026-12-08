@@ -3,7 +3,10 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Linking,
   Modal,
+  Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -24,18 +27,26 @@ import {
 const DEFAULT_ORIGIN = {
   latitude: 12.9716,
   longitude: 77.5946,
-  label: 'Bengaluru',
+  label: 'GO',
 };
+
+function formatTimeShort(millis) {
+  const d = new Date(millis);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
 
 export default function BookingScreen({ currentUser }) {
   const [slots, setSlots] = useState([]);
   const [vehicleFilter, setVehicleFilter] = useState('ALL');
+  const [startOffsetHours, setStartOffsetHours] = useState(0); // 0 = Now, 1 = +1h, etc.
   const [durationHours, setDurationHours] = useState(2);
+  const [customDuration, setCustomDuration] = useState('2');
   const [searchText, setSearchText] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [origin, setOrigin] = useState(DEFAULT_ORIGIN);
   const [routesBySlot, setRoutesBySlot] = useState({});
   const [selectedSlot, setSelectedSlot] = useState(null);
+  const [confirmedBooking, setConfirmedBooking] = useState(null);
   const [bookingBusy, setBookingBusy] = useState(false);
 
   useEffect(() => {
@@ -55,11 +66,27 @@ export default function BookingScreen({ currentUser }) {
     return () => clearTimeout(timer);
   }, [searchText]);
 
+  const startMillis = useMemo(
+    () => Date.now() + startOffsetHours * 3600 * 1000,
+    [startOffsetHours]
+  );
+  const endMillis = useMemo(
+    () => startMillis + durationHours * 3600 * 1000,
+    [startMillis, durationHours]
+  );
+
   const matchingSlots = useMemo(() => {
+    const startHour = new Date(startMillis).getHours();
     return slots
       .filter((s) => s.listed && s.status === 'AVAILABLE')
       .filter((s) => vehicleFilter === 'ALL' || s.vehicleType === vehicleFilter)
       .filter((s) => !s.maxDurationHours || durationHours <= s.maxDurationHours)
+      .filter((s) => {
+        const openStart = s.openStartHour ?? 0;
+        const openEnd = s.openEndHour ?? 24;
+        if (openStart === 0 && openEnd === 24) return true;
+        return startHour >= openStart && startHour < openEnd;
+      })
       .map((s) => {
         const route =
           routesBySlot[s.id] ||
@@ -68,7 +95,7 @@ export default function BookingScreen({ currentUser }) {
       })
       .filter((s) => s.route.distanceMeters <= 1000) // Within 1 km radius
       .sort((a, b) => a.route.distanceMeters - b.route.distanceMeters);
-  }, [slots, vehicleFilter, durationHours, origin, routesBySlot]);
+  }, [slots, vehicleFilter, durationHours, startMillis, origin, routesBySlot]);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,8 +140,6 @@ export default function BookingScreen({ currentUser }) {
     if (!selectedSlot) return;
     setBookingBusy(true);
     try {
-      const startMillis = Date.now();
-      const endMillis = startMillis + durationHours * 3600 * 1000;
       await bookSlotAtomic({
         slotId: selectedSlot.id,
         userId: currentUser.uid,
@@ -122,8 +147,8 @@ export default function BookingScreen({ currentUser }) {
         startMillis,
         endMillis,
       });
+      setConfirmedBooking({ ...selectedSlot, startMillis, endMillis });
       setSelectedSlot(null);
-      Alert.alert('Booked!', `Reserved ${selectedSlot.landName} for ${durationHours}h.`);
     } catch (e) {
       Alert.alert('Booking failed', e.message || 'Could not reserve slot.');
     } finally {
@@ -131,7 +156,15 @@ export default function BookingScreen({ currentUser }) {
     }
   };
 
-  const primaryRoute = matchingSlots[0]?.route?.coordinates;
+  const openNavigation = (lat, lon) => {
+    const url =
+      Platform.OS === 'android'
+        ? `google.navigation:q=${lat},${lon}`
+        : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
+    Linking.openURL(url).catch(() =>
+      Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`)
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -140,27 +173,49 @@ export default function BookingScreen({ currentUser }) {
         region={{
           latitude: origin.latitude,
           longitude: origin.longitude,
-          latitudeDelta: 0.035,
-          longitudeDelta: 0.035,
+          latitudeDelta: 0.025,
+          longitudeDelta: 0.025,
         }}
       >
-        <Marker
-          coordinate={{ latitude: origin.latitude, longitude: origin.longitude }}
-          title={origin.label}
-          pinColor="#1A73E8"
-        />
+        <Marker coordinate={{ latitude: origin.latitude, longitude: origin.longitude }}>
+          <View style={styles.originBadge}>
+            <Text style={styles.originBadgeText}>{origin.label}</Text>
+          </View>
+        </Marker>
+
         {matchingSlots.map((slot) => (
           <Marker
             key={slot.id}
             coordinate={{ latitude: slot.latitude, longitude: slot.longitude }}
-            title={`${slot.landName} (${slot.vehicleType})`}
-            description={`₹${slot.pricePerHour}/hr`}
-            pinColor={slot.vehicleType === '2W' ? '#1E8E3E' : '#E37400'}
             onPress={() => setSelectedSlot(slot)}
+          >
+            <View
+              style={[
+                styles.slotPin,
+                { backgroundColor: slot.vehicleType === '2W' ? '#1E8E3E' : '#E37400' },
+              ]}
+            >
+              <Text style={styles.slotPinText}>{slot.vehicleType}</Text>
+            </View>
+          </Marker>
+        ))}
+
+        {/* Secondary lighter routes */}
+        {matchingSlots.slice(1, 5).map((slot) => (
+          <Polyline
+            key={`route-${slot.id}`}
+            coordinates={slot.route.coordinates}
+            strokeColor="rgba(26, 115, 232, 0.35)"
+            strokeWidth={3}
           />
         ))}
-        {primaryRoute && (
-          <Polyline coordinates={primaryRoute} strokeColor="#1A73E8" strokeWidth={4} />
+        {/* Primary bold route */}
+        {matchingSlots[0]?.route?.coordinates && (
+          <Polyline
+            coordinates={matchingSlots[0].route.coordinates}
+            strokeColor="#1A73E8"
+            strokeWidth={5}
+          />
         )}
       </MapView>
 
@@ -203,7 +258,7 @@ export default function BookingScreen({ currentUser }) {
           </View>
         )}
 
-        <View style={styles.chipsRow}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll}>
           {['ALL', '2W', '4W'].map((vt) => (
             <TouchableOpacity
               key={vt}
@@ -215,25 +270,46 @@ export default function BookingScreen({ currentUser }) {
               </Text>
             </TouchableOpacity>
           ))}
-          {[1, 2, 4].map((hrs) => (
+          {[0, 1, 2, 4].map((off) => (
             <TouchableOpacity
-              key={hrs}
+              key={`start-${off}`}
+              style={[styles.chip, startOffsetHours === off && styles.chipActive]}
+              onPress={() => setStartOffsetHours(off)}
+            >
+              <Text
+                style={[styles.chipText, startOffsetHours === off && styles.chipTextActive]}
+              >
+                {off === 0 ? 'Now' : `+${off}h`}
+              </Text>
+            </TouchableOpacity>
+          ))}
+          {[1, 2, 4, 8, 12, 24].map((hrs) => (
+            <TouchableOpacity
+              key={`dur-${hrs}`}
               style={[styles.chip, durationHours === hrs && styles.chipActive]}
-              onPress={() => setDurationHours(hrs)}
+              onPress={() => {
+                setDurationHours(hrs);
+                setCustomDuration(String(hrs));
+              }}
             >
               <Text style={[styles.chipText, durationHours === hrs && styles.chipTextActive]}>
                 {hrs}h
               </Text>
             </TouchableOpacity>
           ))}
-        </View>
+        </ScrollView>
       </View>
 
-      {/* Bottom Sheet List */}
+      {/* Bottom Sheet */}
       <View style={styles.sheet}>
-        <Text style={styles.sheetTitle}>
-          Nearby Parking ({matchingSlots.length} available)
-        </Text>
+        <View style={styles.sheetHeader}>
+          <Text style={styles.sheetTitle}>
+            Nearby ({matchingSlots.length} within 1 km)
+          </Text>
+          <Text style={styles.timeRange}>
+            {formatTimeShort(startMillis)} → {formatTimeShort(endMillis)}
+          </Text>
+        </View>
         <FlatList
           data={matchingSlots}
           keyExtractor={(item) => item.id}
@@ -252,7 +328,7 @@ export default function BookingScreen({ currentUser }) {
             </TouchableOpacity>
           )}
           ListEmptyComponent={
-            <Text style={styles.emptyText}>No matching slots nearby.</Text>
+            <Text style={styles.emptyText}>No available slots within 1 km.</Text>
           }
         />
       </View>
@@ -263,8 +339,22 @@ export default function BookingScreen({ currentUser }) {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{selectedSlot?.landName}</Text>
             <Text style={styles.modalSub}>
-              Vehicle: {selectedSlot?.vehicleType} · Duration: {durationHours}h
+              {selectedSlot?.vehicleType} · {formatTimeShort(startMillis)} →{' '}
+              {formatTimeShort(endMillis)} ({durationHours}h)
             </Text>
+            <View style={styles.durRow}>
+              <Text style={styles.durLabel}>Custom hours (1–24):</Text>
+              <TextInput
+                style={styles.durInput}
+                keyboardType="numeric"
+                value={customDuration}
+                onChangeText={(t) => {
+                  setCustomDuration(t);
+                  const n = Math.min(24, Math.max(1, parseInt(t, 10) || 1));
+                  setDurationHours(n);
+                }}
+              />
+            </View>
             <Text style={styles.modalPrice}>
               Total: ₹{(selectedSlot?.pricePerHour || 0) * durationHours}
             </Text>
@@ -291,6 +381,39 @@ export default function BookingScreen({ currentUser }) {
           </View>
         </View>
       </Modal>
+
+      {/* Booking Confirmed + Navigate Modal */}
+      <Modal visible={!!confirmedBooking} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Booking Confirmed!</Text>
+            <Text style={styles.modalSub}>
+              {confirmedBooking?.landName} ({confirmedBooking?.vehicleType})
+            </Text>
+            <Text style={styles.modalSub}>
+              {formatTimeShort(confirmedBooking?.startMillis)} →{' '}
+              {formatTimeShort(confirmedBooking?.endMillis)}
+            </Text>
+            <View style={[styles.modalActions, { marginTop: 16 }]}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setConfirmedBooking(null)}
+              >
+                <Text style={styles.cancelText}>Done</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.confirmBtn}
+                onPress={() => {
+                  openNavigation(confirmedBooking.latitude, confirmedBooking.longitude);
+                  setConfirmedBooking(null);
+                }}
+              >
+                <Text style={styles.confirmText}>Navigate</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -298,6 +421,23 @@ export default function BookingScreen({ currentUser }) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8F9FA' },
   map: { flex: 1 },
+  originBadge: {
+    backgroundColor: '#1A73E8',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  originBadgeText: { color: '#fff', fontWeight: '800', fontSize: 11 },
+  slotPin: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  slotPinText: { color: '#fff', fontWeight: '800', fontSize: 11 },
   overlayTop: { position: 'absolute', top: 12, left: 12, right: 12 },
   searchBox: {
     flexDirection: 'row',
@@ -319,13 +459,14 @@ const styles = StyleSheet.create({
   },
   dropdownItem: { padding: 12, borderBottomWidth: 1, borderBottomColor: '#eee' },
   dropdownText: { fontSize: 14, color: '#202124' },
-  chipsRow: { flexDirection: 'row', marginTop: 8, gap: 6 },
+  chipsScroll: { marginTop: 8 },
   chip: {
     backgroundColor: '#fff',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
     elevation: 2,
+    marginRight: 6,
   },
   chipActive: { backgroundColor: '#1A73E8' },
   chipText: { fontSize: 13, color: '#3C4043', fontWeight: '600' },
@@ -338,7 +479,14 @@ const styles = StyleSheet.create({
     padding: 16,
     elevation: 8,
   },
-  sheetTitle: { fontSize: 16, fontWeight: '700', marginBottom: 10, color: '#202124' },
+  sheetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  sheetTitle: { fontSize: 16, fontWeight: '700', color: '#202124' },
+  timeRange: { fontSize: 12, color: '#1A73E8', fontWeight: '600' },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -372,6 +520,17 @@ const styles = StyleSheet.create({
   },
   modalTitle: { fontSize: 18, fontWeight: '700', color: '#202124' },
   modalSub: { fontSize: 14, color: '#5F6368', marginTop: 6 },
+  durRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, gap: 10 },
+  durLabel: { fontSize: 13, color: '#3C4043' },
+  durInput: {
+    borderWidth: 1,
+    borderColor: '#DADCE0',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    width: 60,
+    textAlign: 'center',
+  },
   modalPrice: { fontSize: 20, fontWeight: '700', color: '#1E8E3E', marginVertical: 12 },
   modalActions: { flexDirection: 'row', gap: 12 },
   cancelBtn: {

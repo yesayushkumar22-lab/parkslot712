@@ -247,3 +247,78 @@ export async function unlistSlot(slot) {
   }
   await updateDoc(doc(db, 'slots', slot.id), patch);
 }
+
+export async function unlistPlot(plot) {
+  for (const slot of plot.slots || []) {
+    if (slot.listed) {
+      await unlistSlot(slot);
+    }
+  }
+}
+
+export async function addSlotToPlot(plot, vehicleType) {
+  const existing = plot.slots || [];
+  const nextNumber =
+    existing.reduce((max, s) => Math.max(max, s.slotNumber || 0), 0) + 1;
+  const sample = existing[0] || {};
+  const newSlot = {
+    plotId: plot.plotId,
+    plotName: plot.plotName,
+    slotNumber: nextNumber,
+    landName: plot.landName,
+    vehicleType,
+    pricePerHour: sample.pricePerHour || 40,
+    latitude: sample.latitude || 12.9716,
+    longitude: sample.longitude || 77.5946,
+    status: 'AVAILABLE',
+    listed: true,
+    pendingUnlist: false,
+    openStartHour: sample.openStartHour ?? 6,
+    openEndHour: sample.openEndHour ?? 22,
+    maxDurationHours: sample.maxDurationHours ?? 12,
+    ownerUid: sample.ownerUid,
+    ownerName: sample.ownerName,
+  };
+
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    localSlots = [{ id: `${plot.plotId}-s${nextNumber}-${Date.now()}`, ...newSlot }, ...localSlots];
+    notifyLocal();
+    return;
+  }
+
+  const slotRef = doc(db, 'slots', `${plot.plotId}-s${nextNumber}-${Date.now()}`);
+  await updateDoc(slotRef, newSlot).catch(async () => {
+    const batch = writeBatch(db);
+    batch.set(slotRef, newSlot);
+    await batch.commit();
+  });
+}
+
+export async function finalizeExpiredPendingUnlists(slots) {
+  const now = Date.now();
+  const expired = (slots || []).filter(
+    (s) => s.pendingUnlist && s.bookedEndMillis && now >= s.bookedEndMillis
+  );
+  if (expired.length === 0) return;
+
+  const clearPatch = {
+    status: 'AVAILABLE',
+    listed: false,
+    pendingUnlist: false,
+    bookedByUid: null,
+    bookedByName: null,
+    bookedStartMillis: null,
+    bookedEndMillis: null,
+  };
+
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    const ids = new Set(expired.map((s) => s.id));
+    localSlots = localSlots.map((s) => (ids.has(s.id) ? { ...s, ...clearPatch } : s));
+    notifyLocal();
+    return;
+  }
+
+  const batch = writeBatch(db);
+  expired.forEach((s) => batch.update(doc(db, 'slots', s.id), clearPatch));
+  await batch.commit();
+}

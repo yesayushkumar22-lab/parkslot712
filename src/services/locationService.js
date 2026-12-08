@@ -73,3 +73,23 @@ export function formatRouteBadge(distanceMeters, durationSeconds) {
   const mins = Math.max(1, Math.round(durationSeconds / 60));
   return `${distText} · ${mins} min route`;
 }
+
+export async function reverseGeocode(lat, lon) {
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`;
+    const res = await fetch(url, { headers: { 'User-Agent': 'ParkSlot-Expo/1.0' } });
+    const data = await res.json();
+    const addr = data?.address || {};
+    return (
+      addr.suburb ||
+      addr.neighbourhood ||
+      addr.road ||
+      addr.city_district ||
+      addr.city ||
+      data?.display_name?.split(',')?.[0] ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+}
